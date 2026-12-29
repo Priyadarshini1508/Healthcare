@@ -1,0 +1,81 @@
+[
+    {
+        "id": "POL001",
+        "title": "Clinic Operating Hours",
+        "category": "working_hours",
+        "keywords": [
+            "timing",
+            "hours",
+            "opening",
+            "closing",
+            "weekday",
+            "saturday",
+            "lunch",
+            "check-in"
+        ],
+        "content": "The clinic operates on weekdays from 09:00 AM to 05:30 PM. Selected Pediatrics and Ophthalmology services operate on Saturdays from 09:00 AM to 02:00 PM. Patient check-in begins at 08:30 AM. The scheduling buffer is from 12:30 PM to 02:00 PM."
+    },
+    {
+        "id": "POL002",
+        "title": "Appointment Booking Policy",
+        "category": "booking",
+        "keywords": [
+            "book",
+            "booking",
+            "appointment",
+            "register",
+            "registration",
+            "schedule",
+            "slot",
+            "confirmation"
+        ],
+        "content": "Select an existing patient or register a new patient. Choose the department and an available doctor. Select the appointment date and an available time slot. Check for scheduling conflicts. Enter the administrative visit reason and reminder preference. Review the appointment details before confirming the booking."
+    },
+    {
+        "id": "POL003",
+        "title": "Cancellation and Rescheduling Policy",
+        "category": "cancellation_rescheduling",
+        "keywords": [
+            "cancel",
+            "cancellation",
+            "reschedule",
+            "change",
+            "penalty",
+            "late",
+            "missed",
+            "no-show"
+        ],
+        "content": "Appointments can be cancelled or rescheduled without an administrative penalty up to 12 hours before the scheduled appointment. Same-day cancellations reopen the appointment slot. Patients arriving more than 20 minutes late without prior notice may be marked as Missed."
+    },
+    {
+        "id": "POL004",
+        "title": "Clinic Departments",
+        "category": "departments",
+        "keywords": [
+            "department",
+            "specialty",
+            "services",
+            "cardiology",
+            "orthopedics",
+            "pediatrics",
+            "dermatology",
+            "ent",
+            "ophthalmology"
+        ],
+        "content": "The clinic includes General Medicine, Outpatient Cardiology, Orthopedics, Pediatrics, Dermatology, ENT & Audiology, and Ophthalmology departments. Current doctor availability and room information must be retrieved from the clinic records."
+    },
+    {
+        "id": "POL005",
+        "title": "Appointment Reminder Policy",
+        "category": "reminders",
+        "keywords": [
+            "reminder",
+            "notification",
+            "attendance",
+            "lead time",
+            "follow-up",
+            "no-show"
+        ],
+        "content": "Appointment reminders are recommended for appointments booked more than seven days in advance and appointments scheduled between 03:30 PM and 05:30 PM. Reminders should be sent 24 to 48 hours before the appointment. Earlier appointment alternatives may be suggested when appropriate and available."
+    }
+]

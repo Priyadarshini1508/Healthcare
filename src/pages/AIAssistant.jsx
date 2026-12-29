@@ -16,6 +16,10 @@ import {
   STANDARD_TIME_SLOTS,
 } from '../data/mockClinicData';
 import { addDaysToDate, formatTime12h } from '../utils/clinicHelpers';
+import {
+  sendAppointmentMessage,
+  askClinicFAQ,
+} from '../services/genAIService';
 
 const SUGGESTED_PROMPTS = [
   'Show available appointments tomorrow',
@@ -198,6 +202,45 @@ export default function AIAssistant() {
     };
   };
 
+    const generateAIResponse = async (queryText) => {
+    if (/^faq\s*:/i.test(queryText)) {
+      const response = await askClinicFAQ(
+        queryText.replace(/^faq\s*:\s*/i, '')
+      );
+
+      return {
+        title: 'Administrative FAQ Assistant',
+        sourceType: response.grounded
+          ? 'Clinic Policy'
+          : 'Unavailable',
+        text: response.answer,
+        sources: response.sources || [],
+        slots: [],
+      };
+    }
+
+    const response = await sendAppointmentMessage(
+      queryText,
+      {
+        doctors,
+        appointments,
+        today: CLINIC_TODAY,
+        standardTimeSlots: STANDARD_TIME_SLOTS,
+      }
+    );
+
+    const actions = {
+      book_appointment: () => navigate('/book'),
+      view_appointments: () => navigate('/calendar'),
+      view_doctors: () => navigate('/doctors'),
+    };
+
+    return {
+      ...response,
+      onAction: actions[response.action],
+    };
+  };
+
   const handleSend = (overrideText) => {
     const text = (overrideText ?? input).trim();
     if (!text || isTyping) return;
@@ -219,8 +262,20 @@ export default function AIAssistant() {
     if (!overrideText) setInput('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      const reply = generateResponse(text);
+    setTimeout(async () => {
+      let reply;
+
+      try {
+        reply = await generateAIResponse(text);
+      } catch (error) {
+        reply = {
+          title: 'AI Service Unavailable',
+          sourceType: 'Unavailable',
+          text: error.message || 'Please try again.',
+          slots: [],
+        };
+      }
+      
       setThreads((prev) =>
         prev.map((t) =>
           t.id === targetId
@@ -346,7 +401,7 @@ export default function AIAssistant() {
                 return (
                   <div key={msg.id} className="flex items-start justify-end gap-2.5">
                     <div className="max-w-[78%] rounded-2xl rounded-tr-sm bg-[#0D9488] text-white px-4 py-2.5 text-xs sm:text-sm shadow-sm">
-                      {msg.text}
+                      {msg.text.replace(/\*\*/g, '')}
                     </div>
                     <div className="w-8 h-8 rounded-full bg-[#CCFBF1] text-[#115E59] flex items-center justify-center shrink-0">
                       <User className="w-4 h-4" />
@@ -365,7 +420,7 @@ export default function AIAssistant() {
                       <p className="text-xs font-bold text-[#172B3A]">{msg.title}</p>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-[#6366F1] border border-indigo-200/80 text-[10px] font-semibold">
                         <CheckCircle2 className="w-3 h-3" />
-                        Grounded in Clinic Data &amp; Approved Policy.
+                        {msg.sourceType || 'General Guidance'}
                       </span>
                     </div>
 

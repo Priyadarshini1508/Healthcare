@@ -22,6 +22,7 @@ import {
 } from '../utils/clinicHelpers';
 import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
+import { generateAIReport } from '../services/genAIService';
 
 const PIPELINE_STEPS = [
   'Upload',
@@ -53,6 +54,45 @@ export default function Reports() {
   const [toDate, setToDate] = useState('2026-12-31');
   const [filterEntity, setFilterEntity] = useState('All');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  
+  const [aiReport, setAiReport] = useState(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+
+    const handleGenerateAIReport = async () => {
+    if (aiLoading) return;
+
+    setAiLoading(true);
+    setAiError('');
+    setAiReport(null);
+
+    try {
+      const result = await generateAIReport({
+        reportType,
+        fromDate:
+          reportType === 'daily' ? CLINIC_TODAY : fromDate,
+        toDate:
+          reportType === 'daily' ? CLINIC_TODAY : toDate,
+        filterEntity:
+          reportType === 'daily' || reportType === 'weekly'
+            ? 'All'
+            : filterEntity,
+        clinicData: {
+          doctors,
+          appointments,
+          today: CLINIC_TODAY,
+        },
+      });
+
+      setAiReport(result);
+    } catch (error) {
+      setAiError(
+        error.message || 'Unable to generate AI report.'
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const stageCsvData = (text, fileName) => {
     const preview = previewCsv(text);
@@ -505,6 +545,160 @@ export default function Reports() {
           </button>
         </div>
       </div>
+
+
+      {/* Generative AI Report Section */}
+      <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-card p-5 sm:p-6 space-y-4">
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#172B3A]">
+              AI-Powered Appointment Report
+            </h3>
+
+            <p className="text-xs text-[#64748B] mt-1">
+              Generate administrative insights using the
+              selected report filters and Gemini AI.
+              Daily reports use the clinic's current demo date.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGenerateAIReport}
+            disabled={aiLoading}
+            className="px-4 py-2.5 rounded-xl bg-[#6366F1] hover:bg-[#4F46E5] disabled:opacity-50 text-white text-xs font-semibold"
+          >
+            {aiLoading
+              ? 'Generating AI Report...'
+              : 'Generate AI Report'}
+          </button>
+        </div>
+
+        {aiError && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            {aiError}
+          </div>
+        )}
+
+        {aiLoading && (
+          <p className="text-xs text-[#6366F1] animate-pulse">
+            Analyzing appointment records and generating insights...
+          </p>
+        )}
+
+        {aiReport && (
+          <div className="space-y-4 border-t border-[#E2E8F0] pt-4">
+
+            <div>
+              <h4 className="text-sm font-bold text-[#172B3A]">
+                {aiReport.title}
+              </h4>
+
+              <p className="text-xs text-[#64748B] mt-1">
+                {aiReport.fromDate} to {aiReport.toDate}
+                {' | Scope: '}
+                {aiReport.filterEntity || 'All'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                ['Total', aiReport.summary.total],
+                ['Completed', aiReport.summary.completed],
+                ['Cancelled', aiReport.summary.cancelled],
+                ['Missed', aiReport.summary.missed],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="p-3 rounded-xl bg-[#F7FAFA] border border-[#E2E8F0]"
+                >
+                  <p className="text-xs text-[#64748B]">
+                    {label}
+                  </p>
+                  <p className="text-xl font-bold text-[#172B3A]">
+                    {value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                ['Completion Rate', aiReport.summary.completionRate],
+                ['Cancellation Rate', aiReport.summary.cancellationRate],
+                ['No-show Rate', aiReport.summary.noShowRate],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="p-3 rounded-xl bg-indigo-50 border border-indigo-100"
+                >
+                  <p className="text-xs text-[#64748B]">
+                    {label}
+                  </p>
+                  <p className="text-lg font-bold text-[#6366F1]">
+                    {value == null ? 'N/A' : `${value}%`}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-sm font-bold text-[#172B3A]">
+                Executive Summary
+              </h4>
+              <p className="text-xs leading-relaxed whitespace-pre-wrap">
+                {aiReport.executiveSummary}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-sm font-bold text-[#172B3A]">
+                Key Observations
+              </h4>
+              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+                {aiReport.keyObservations.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <h4 className="text-sm font-bold text-[#172B3A]">
+                Attendance and Cancellation Analysis
+              </h4>
+              <p className="text-xs leading-relaxed whitespace-pre-wrap">
+                {aiReport.attendanceAnalysis}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+              <h4 className="text-sm font-bold text-[#0D9488]">
+                AI Recommendations
+              </h4>
+              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+                {aiReport.recommendations.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+              <h4 className="text-sm font-bold text-amber-700">
+                Report Limitations
+              </h4>
+              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+                {aiReport.limitations.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+          </div>
+        )}
+      </div>
+
+
 
       {/* Pipeline Audit Log */}
       <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-card overflow-hidden">
