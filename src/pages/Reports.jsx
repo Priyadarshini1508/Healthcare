@@ -22,6 +22,7 @@ import {
 } from '../utils/clinicHelpers';
 import Modal from '../components/ui/Modal';
 import StatusBadge from '../components/ui/StatusBadge';
+import { api } from '../services/api';
 
 const PIPELINE_STEPS = [
   'Upload',
@@ -53,27 +54,45 @@ export default function Reports() {
   const [toDate, setToDate] = useState('2026-12-31');
   const [filterEntity, setFilterEntity] = useState('All');
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [aiReportSummary, setAiReportSummary] = useState('');
 
-  const stageCsvData = (text, fileName) => {
-    const preview = previewCsv(text);
+  const stageCsvData = async (text, fileName) => {
+    const preview = await previewCsv(text, fileName);
     setStagedFile({ fileName, preview });
-    setPipelineStage(preview.error ? 1 : 5); // Ready at Aggregate awaiting confirmation
+    setPipelineStage(preview?.error ? 1 : 5); // Ready at Aggregate awaiting confirmation
   };
 
   const handleFile = (file) => {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
-      stageCsvData(String(ev.target?.result || ''), file.name);
+    reader.onload = async (ev) => {
+      await stageCsvData(String(ev.target?.result || ''), file.name);
     };
     reader.readAsText(file);
   };
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (!stagedFile || stagedFile.preview.error) return;
-    commitCsvImport(stagedFile.preview, stagedFile.fileName);
+    await commitCsvImport(stagedFile.preview, stagedFile.fileName);
     setPipelineStage(6);
     setStagedFile(null);
+  };
+
+  const openReportPreview = async () => {
+    setPreviewModalOpen(true);
+    setAiReportSummary('');
+    try {
+      const params = {
+        reportType,
+        fromDate,
+        toDate,
+        ...(filterEntity !== 'All' ? { entityId: filterEntity } : {}),
+      };
+      const data = await api.generateReport(params);
+      if (data?.aiSummary) setAiReportSummary(data.aiSummary);
+    } catch {
+      // optional AI narrative
+    }
   };
 
   const reportData = useMemo(() => {
@@ -497,7 +516,7 @@ export default function Reports() {
         <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
           <button
             type="button"
-            onClick={() => setPreviewModalOpen(true)}
+            onClick={openReportPreview}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-semibold shadow-sm"
           >
             <Eye className="w-4 h-4" />
@@ -557,13 +576,27 @@ export default function Reports() {
         maxWidth="max-w-3xl"
         footer={
           <>
+            <a
+              href={api.getExportPdfUrl({
+                reportType,
+                fromDate,
+                toDate,
+                ...(filterEntity !== 'All' ? { entityId: filterEntity } : {}),
+              })}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-xs font-semibold text-[#4F46E5]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export PDF (Backend)
+            </a>
             <button
               type="button"
               onClick={() => window.print()}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-[#F7FAFA] text-xs font-semibold text-[#172B3A]"
             >
               <Printer className="w-3.5 h-3.5" />
-              Print / PDF
+              Print
             </button>
             <button
               type="button"
@@ -579,6 +612,14 @@ export default function Reports() {
         }
       >
         <div className="print-only-area space-y-4">
+          {aiReportSummary && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-[#172B3A] whitespace-pre-line leading-relaxed">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#4F46E5] mb-1">
+                AI Operational Summary (Backend Grounded)
+              </p>
+              {aiReportSummary}
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-3 text-center text-xs">
             <div className="p-3 rounded-xl bg-[#F7FAFA] border border-[#E2E8F0]">
               <p className="text-[#64748B]">Total Records</p>

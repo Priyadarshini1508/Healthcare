@@ -9,6 +9,7 @@ import {
   Search,
   Stethoscope,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useClinic } from '../context/ClinicContext';
 import { DEPARTMENTS } from '../data/mockClinicData';
 import AvatarWithFallback from '../components/ui/AvatarWithFallback';
@@ -23,8 +24,8 @@ const EMPTY_DOC_FORM = {
   name: '',
   department: DEPARTMENTS[0],
   specialization: '',
-  room: 'Suite 110',
-  phone: '+1 (555) 810-1400',
+  room: 'OPD 110',
+  phone: '+91 80 4120 1400',
   email: '',
   workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
   shiftStart: '09:00',
@@ -35,6 +36,8 @@ const EMPTY_DOC_FORM = {
 
 export default function DoctorManagement() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const {
     doctors,
     toggleDoctorAvailability,
@@ -103,10 +106,10 @@ export default function DoctorManagement() {
     }));
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) return;
-    saveDoctorSchedule(form);
+    await saveDoctorSchedule(form);
     setModalOpen(false);
   };
 
@@ -137,14 +140,16 @@ export default function DoctorManagement() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={openAddModal}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-semibold shadow-sm transition-colors shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Add Doctor
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] text-white text-xs font-semibold shadow-sm transition-colors shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Add Doctor
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-3 border-t border-slate-100">

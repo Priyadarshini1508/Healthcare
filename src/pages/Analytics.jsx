@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AreaChart,
   Area,
@@ -16,25 +16,90 @@ import {
 } from 'recharts';
 import {
   Activity,
+  BarChart3,
   HeartPulse,
   Layers,
+  RefreshCw,
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useClinic } from '../context/ClinicContext';
 import { CLUSTERING_DATA } from '../data/mockClinicData';
 import { analyticsService } from '../services/analyticsService';
+import { api, API_BASE_URL } from '../services/api';
 
 export default function Analytics() {
-  const { appointments } = useClinic();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const { appointments, mlMetrics, dailyForecast, backendStatus, addToast } = useClinic();
   const [forecastTab, setForecastTab] = useState('daily'); // 'daily' | 'weekly' | 'department'
   const [horizonDays, setHorizonDays] = useState(6); // 6 vs 10 days lookback
   const [selectedClusterId, setSelectedClusterId] = useState(null);
+  const [eda, setEda] = useState(null);
+  const [edaBusy, setEdaBusy] = useState(false);
+  const [edaCacheBust, setEdaCacheBust] = useState(Date.now());
 
-  const dailySeries = useMemo(
-    () => analyticsService.getDailyForecast(appointments, horizonDays, 5),
-    [appointments, horizonDays]
-  );
+  useEffect(() => {
+    api.getEda().then(setEda).catch(() => {});
+  }, []);
+
+  const handleRegenerateEda = async () => {
+    setEdaBusy(true);
+    try {
+      const data = await api.runEda();
+      setEda(data);
+      setEdaCacheBust(Date.now());
+      addToast('EDA charts regenerated from dataset.', 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.detail || 'Could not regenerate EDA charts.', 'error');
+    } finally {
+      setEdaBusy(false);
+    }
+  };
+  const [demandForm, setDemandForm] = useState({
+    dayOfWeek: 1,
+    isWeekend: 0,
+    month: new Date().getMonth() + 1,
+    prevDayVolume: 34,
+    rolling7dAvg: 33,
+  });
+  const [demandResult, setDemandResult] = useState(null);
+  const [demandBusy, setDemandBusy] = useState(false);
+
+  const runDemandPrediction = async (e) => {
+    e.preventDefault();
+    setDemandBusy(true);
+    try {
+      const res = await api.predictDemand({
+        dayOfWeek: Number(demandForm.dayOfWeek),
+        isWeekend: Number(demandForm.dayOfWeek) >= 5 ? 1 : 0,
+        month: Number(demandForm.month),
+        prevDayVolume: Number(demandForm.prevDayVolume),
+        rolling7dAvg: Number(demandForm.rolling7dAvg),
+      });
+      setDemandResult(res);
+    } finally {
+      setDemandBusy(false);
+    }
+  };
+
+  const clusterCohorts = useMemo(() => {
+    if (mlMetrics?.clustering?.clusters?.length) {
+      return mlMetrics.clustering.clusters.map((c) => ({
+        ...c,
+        timeWindow: c.timeWindow || `Avg Hour ${c.avgHour}:00`,
+      }));
+    }
+    return CLUSTERING_DATA;
+  }, [mlMetrics]);
+
+  const dailySeries = useMemo(() => {
+    if (backendStatus === 'connected' && dailyForecast.length > 0) {
+      return dailyForecast;
+    }
+    return analyticsService.getDailyForecast(appointments, horizonDays, 5);
+  }, [appointments, horizonDays, dailyForecast, backendStatus]);
 
   const weeklySeries = useMemo(() => {
     const total = appointments.length;
@@ -61,9 +126,9 @@ export default function Analytics() {
       : departmentSeries;
 
   const visibleClusters = useMemo(() => {
-    if (!selectedClusterId) return CLUSTERING_DATA;
-    return CLUSTERING_DATA.filter((c) => c.id === selectedClusterId);
-  }, [selectedClusterId]);
+    if (!selectedClusterId) return clusterCohorts;
+    return clusterCohorts.filter((c) => c.id === selectedClusterId);
+  }, [selectedClusterId, clusterCohorts]);
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -206,6 +271,90 @@ export default function Analytics() {
         </div>
       </div>
 
+      {/* Live ML Demand Regression Predictor */}
+      <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-[#172B3A]">
+              Live ML Demand Forecasting (Regression)
+            </h3>
+            <p className="text-xs text-[#64748B]">
+              Powered by trained <code className="font-mono">POST /api/ml/predict-demand</code>{' '}
+              ({mlMetrics?.regression?.bestModel || 'Random Forest Regressor'}
+              {mlMetrics?.regression?.models?.[0]?.r2 != null
+                ? ` • R² = ${mlMetrics.regression.models[0].r2}`
+                : ''}
+              )
+            </p>
+          </div>
+          {demandResult && (
+            <span className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-[#4F46E5] tabular-nums">
+              Predicted Volume: {demandResult.predictedVolume} visits ({demandResult.modelUsed})
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={runDemandPrediction} className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs items-end">
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Day of Week</label>
+            <select
+              value={demandForm.dayOfWeek}
+              onChange={(e) => setDemandForm((p) => ({ ...p, dayOfWeek: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            >
+              <option value={0}>Monday</option>
+              <option value={1}>Tuesday</option>
+              <option value={2}>Wednesday</option>
+              <option value={3}>Thursday</option>
+              <option value={4}>Friday</option>
+              <option value={5}>Saturday</option>
+              <option value={6}>Sunday</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Month (1–12)</label>
+            <input
+              type="number"
+              min="1"
+              max="12"
+              value={demandForm.month}
+              onChange={(e) => setDemandForm((p) => ({ ...p, month: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Prev Day Volume</label>
+            <input
+              type="number"
+              min="1"
+              max="200"
+              value={demandForm.prevDayVolume}
+              onChange={(e) => setDemandForm((p) => ({ ...p, prevDayVolume: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">7-Day Rolling Avg</label>
+            <input
+              type="number"
+              step="0.5"
+              min="1"
+              max="200"
+              value={demandForm.rolling7dAvg}
+              onChange={(e) => setDemandForm((p) => ({ ...p, rolling7dAvg: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={demandBusy}
+            className="py-2 px-4 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] disabled:bg-slate-300 text-white font-semibold"
+          >
+            {demandBusy ? 'Forecasting...' : 'Forecast Demand'}
+          </button>
+        </form>
+      </div>
+
       {/* Appointment Clustering */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-7 bg-white rounded-xl border border-[#E2E8F0] shadow-card p-5 sm:p-6">
@@ -277,7 +426,7 @@ export default function Analytics() {
         </div>
 
         <div className="xl:col-span-5 space-y-4">
-          {CLUSTERING_DATA.map((cluster) => {
+          {clusterCohorts.map((cluster) => {
             const active = selectedClusterId === cluster.id;
             return (
               <button
@@ -335,6 +484,84 @@ export default function Analytics() {
           })}
         </div>
       </div>
+
+      {/* Exploratory Data Analysis (Matplotlib EDA Charts from Backend) */}
+      {eda && (
+        <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-card p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-[#6366F1] flex items-center justify-center shrink-0">
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-[#172B3A]">
+                  Exploratory Data Analysis (EDA) — Matplotlib Charts
+                </h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Generated from <code className="font-mono">appointments_dataset.csv</code> ({eda.rows} rows × {eda.columns} cols • {eda.missingValues} missing • {eda.duplicates} duplicates)
+                </p>
+              </div>
+            </div>
+
+            {isAdmin && (
+              <button
+                type="button"
+                disabled={edaBusy}
+                onClick={handleRegenerateEda}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7FAFA] hover:bg-white text-xs font-semibold text-[#172B3A] shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${edaBusy ? 'animate-spin' : ''}`} />
+                {edaBusy ? 'Regenerating...' : 'Regenerate EDA'}
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-xl bg-[#F7FAFA] border border-[#E2E8F0]">
+              <p className="text-[#64748B]">Overall No-Show Rate</p>
+              <p className="text-lg font-bold text-[#172B3A] tabular-nums">{eda.noShowRatePct}%</p>
+            </div>
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+              <p className="text-rose-700">Without Reminder</p>
+              <p className="text-lg font-bold text-rose-700 tabular-nums">{eda.noShowWithoutReminderPct}%</p>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+              <p className="text-emerald-700">With Reminder</p>
+              <p className="text-lg font-bold text-emerald-700 tabular-nums">{eda.noShowWithReminderPct}%</p>
+            </div>
+            <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+              <p className="text-[#4F46E5]">Peak Risk Hour</p>
+              <p className="text-sm font-bold text-[#4F46E5] mt-1 tabular-nums">{eda.peakRiskHour}</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {eda.charts.map((chart) => {
+              const fullUrl = `${API_BASE_URL}${chart.url}?v=${edaCacheBust}`;
+              return (
+                <a
+                  key={chart.file}
+                  href={fullUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block rounded-xl border border-[#E2E8F0] overflow-hidden hover:border-[#0D9488] transition-colors bg-[#F7FAFA]"
+                >
+                  <div className="px-4 py-2.5 border-b border-[#E2E8F0] bg-white flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#172B3A]">{chart.title}</span>
+                    <span className="text-[10px] font-semibold text-[#0D9488]">Open full ↗</span>
+                  </div>
+                  <img
+                    src={fullUrl}
+                    alt={chart.title}
+                    className="w-full h-auto block bg-white"
+                    loading="lazy"
+                  />
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

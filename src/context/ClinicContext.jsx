@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useState, useMemo, useCallback } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   CLINIC_TODAY,
   INITIAL_APPOINTMENTS,
@@ -10,10 +17,13 @@ import { diffDays } from '../utils/clinicHelpers';
 import { patientService } from '../services/patientService';
 import { doctorService } from '../services/doctorService';
 import { appointmentService } from '../services/appointmentService';
+import { api } from '../services/api';
+import { useAuth } from './AuthContext';
 
 const ClinicContext = createContext(null);
 
 export function ClinicProvider({ children }) {
+  const { user } = useAuth();
   const [patients, setPatients] = useState(INITIAL_PATIENTS);
   const [doctors, setDoctors] = useState(INITIAL_DOCTORS);
   const [appointments, setAppointments] = useState(INITIAL_APPOINTMENTS);
@@ -22,6 +32,10 @@ export function ClinicProvider({ children }) {
   const [bookingContext, setBookingContext] = useState(null);
   const [activeAppointmentId, setActiveAppointmentId] = useState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [backendStatus, setBackendStatus] = useState('connecting'); // 'connected' | 'offline' | 'connecting'
+  const [mlMetrics, setMlMetrics] = useState(null);
+  const [riskQueue, setRiskQueue] = useState([]);
+  const [dailyForecast, setDailyForecast] = useState([]);
 
   const [csvLogs, setCsvLogs] = useState([
     {
@@ -63,8 +77,57 @@ export function ClinicProvider({ children }) {
     ]);
   }, []);
 
-  const markAllNotificationsRead = useCallback(() => {
+  const refreshAll = useCallback(async () => {
+    try {
+      const [patData, docData, aptData, notifData, logData, metricsData, riskData, forecastData] =
+        await Promise.all([
+          api.getPatients(),
+          api.getDoctors(),
+          api.getAppointments(),
+          api.getNotifications(),
+          api.getCsvLogs(),
+          api.getMlMetrics(),
+          api.getRiskQueue(),
+          api.getDailyForecast({ daysBack: 6, daysForward: 5 }),
+        ]);
+      setPatients(patData);
+      setDoctors(docData);
+      setAppointments(aptData);
+      setNotifications(notifData);
+      setCsvLogs(logData);
+      setMlMetrics(metricsData);
+      setRiskQueue(riskData);
+      setDailyForecast(forecastData);
+      setBackendStatus('connected');
+    } catch {
+      setBackendStatus('offline');
+    }
+  }, []);
+
+  const refreshRiskAndNotifications = useCallback(async () => {
+    try {
+      const [notifData, riskData] = await Promise.all([
+        api.getNotifications(),
+        api.getRiskQueue(),
+      ]);
+      setNotifications(notifData);
+      setRiskQueue(riskData);
+    } catch {
+      // ignore background refresh error
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAll();
+  }, [refreshAll, user?.id, user?.role]);
+
+  const markAllNotificationsRead = useCallback(async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    try {
+      await api.markNotificationsRead();
+    } catch {
+      // keep optimistic UI update
+    }
   }, []);
 
   const openAppointmentDrawer = useCallback((appointmentId) => {
@@ -76,67 +139,119 @@ export function ClinicProvider({ children }) {
   }, []);
 
   const registerPatient = useCallback(
-    (formData) => {
-      const newPatient = patientService.createPatientRecord(formData, patients.length);
-      setPatients((prev) => [newPatient, ...prev]);
-      addToast(`Patient ${newPatient.fullName} (${newPatient.code}) registered.`, 'success');
-      pushNotification(
-        'New Patient Registered',
-        `${newPatient.fullName} added to ${newPatient.preferredDepartment} directory.`,
-        'success'
-      );
-      return newPatient;
+    async (formData) => {
+      try {
+        const created = await api.createPatient({
+          fullName: formData.fullName.trim(),
+          dob: formData.dob,
+          age: Number(formData.age),
+          gender: formData.gender,
+          phone: formData.phone.trim(),
+          email: formData.email.trim(),
+          address: formData.address?.trim() || 'On File',
+          emergencyContactName: formData.emergencyContactName?.trim() || 'Emergency Contact',
+          emergencyContactPhone: formData.emergencyContactPhone?.trim() || '',
+          preferredDepartment: formData.preferredDepartment,
+          adminNotes: formData.adminNotes?.trim() || '',
+          avatar: formData.avatar || '',
+        });
+        setPatients((prev) => [created, ...prev]);
+        addToast(`Patient ${created.fullName} (${created.code}) saved to database.`, 'success');
+        refreshRiskAndNotifications();
+        return created;
+      } catch (err) {
+        if (err?.response) {
+          addToast(err.response.data?.detail || 'Failed to register patient.', 'error');
+          return null;
+        }
+        const fallback = patientService.createPatientRecord(formData, patients.length);
+        setPatients((prev) => [fallback, ...prev]);
+        addToast(`Offline mode: ${fallback.fullName} saved locally.`, 'warning');
+        pushNotification(
+          'New Patient Registered (Local)',
+          `${fallback.fullName} added locally.`,
+          'success'
+        );
+        return fallback;
+      }
     },
-    [patients.length, addToast, pushNotification]
+    [patients.length, addToast, pushNotification, refreshRiskAndNotifications]
   );
 
   const updatePatientNotes = useCallback(
-    (patientId, adminNotes) => {
+    async (patientId, adminNotes) => {
       setPatients((prev) =>
         prev.map((p) => (p.id === patientId ? { ...p, adminNotes } : p))
       );
-      addToast('Administrative notes updated.', 'success');
+      try {
+        await api.updatePatientNotes(patientId, adminNotes);
+        addToast('Administrative notes saved to database.', 'success');
+      } catch {
+        addToast('Notes updated locally (backend offline).', 'warning');
+      }
     },
     [addToast]
   );
 
   const toggleDoctorAvailability = useCallback(
-    (doctorId) => {
-      setDoctors((prev) =>
-        prev.map((doc) => {
-          if (doc.id !== doctorId) return doc;
-          const next = !doc.available;
-          addToast(
-            `${doc.name} marked as ${next ? 'Available for Booking' : 'Unavailable'}.`,
-            next ? 'success' : 'warning'
-          );
-          return { ...doc, available: next };
-        })
-      );
+    async (doctorId) => {
+      try {
+        const updated = await api.toggleDoctorAvailability(doctorId);
+        setDoctors((prev) => prev.map((d) => (d.id === doctorId ? updated : d)));
+        addToast(
+          `${updated.name} marked as ${updated.available ? 'Available for Booking' : 'Unavailable'}.`,
+          updated.available ? 'success' : 'warning'
+        );
+      } catch {
+        setDoctors((prev) =>
+          prev.map((doc) => {
+            if (doc.id !== doctorId) return doc;
+            const next = !doc.available;
+            addToast(
+              `${doc.name} marked as ${next ? 'Available for Booking' : 'Unavailable'}.`,
+              next ? 'success' : 'warning'
+            );
+            return { ...doc, available: next };
+          })
+        );
+      }
     },
     [addToast]
   );
 
   const saveDoctorSchedule = useCallback(
-    (doctorPayload) => {
-      const { isNew, doctor } = doctorService.createOrUpdateDoctor(doctorPayload);
-      if (!isNew) {
-        setDoctors((prev) =>
-          prev.map((d) => (d.id === doctor.id ? { ...d, ...doctor } : d))
-        );
-        addToast(`Updated profile & schedule for ${doctor.name}.`, 'success');
-      } else {
-        setDoctors((prev) => [...prev, doctor]);
-        addToast(`Added ${doctor.name} to clinic directory.`, 'success');
-        pushNotification(
-          'Doctor Added to Directory',
-          `${doctor.name} (${doctor.department}) added to active roster.`,
-          'success'
-        );
+    async (doctorPayload) => {
+      try {
+        if (doctorPayload.id) {
+          const updated = await api.updateDoctor(doctorPayload.id, doctorPayload);
+          setDoctors((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+          addToast(`Updated profile & schedule for ${updated.name}.`, 'success');
+          return updated;
+        }
+        const created = await api.createDoctor(doctorPayload);
+        setDoctors((prev) => [...prev, created]);
+        addToast(`Added ${created.name} to database directory.`, 'success');
+        refreshRiskAndNotifications();
+        return created;
+      } catch (err) {
+        if (err?.response) {
+          addToast(err.response.data?.detail || 'Failed to save doctor profile.', 'error');
+          return null;
+        }
+        const { isNew, doctor } = doctorService.createOrUpdateDoctor(doctorPayload);
+        if (!isNew) {
+          setDoctors((prev) =>
+            prev.map((d) => (d.id === doctor.id ? { ...d, ...doctor } : d))
+          );
+          addToast(`Updated ${doctor.name} locally.`, 'warning');
+        } else {
+          setDoctors((prev) => [...prev, doctor]);
+          addToast(`Added ${doctor.name} locally.`, 'warning');
+        }
+        return doctor;
       }
-      return doctor;
     },
-    [addToast, pushNotification]
+    [addToast, refreshRiskAndNotifications]
   );
 
   const hasSlotConflict = useCallback(
@@ -153,32 +268,39 @@ export function ClinicProvider({ children }) {
   );
 
   const bookAppointment = useCallback(
-    (payload) => {
+    async (payload) => {
       if (hasSlotConflict(payload.doctorId, payload.date, payload.time)) {
         addToast('Slot conflict detected: this time slot is already booked.', 'error');
         return { ok: false, error: 'Slot already occupied' };
       }
       const doc = doctors.find((d) => d.id === payload.doctorId);
       const pat = patients.find((p) => p.id === payload.patientId);
-      const newApt = appointmentService.buildAppointment(payload, doc);
-
-      setAppointments((prev) => [newApt, ...prev]);
-      addToast(
-        `Appointment booked for ${pat?.fullName || 'Patient'} with ${doc?.name || 'Doctor'} on ${payload.date} at ${payload.time}.`,
-        'success'
-      );
-      pushNotification(
-        'Appointment Booked',
-        `${pat?.fullName} • ${doc?.name} (${payload.date} ${payload.time})`,
-        'success'
-      );
-      return { ok: true, appointment: newApt };
+      try {
+        const created = await api.bookAppointment(payload);
+        setAppointments((prev) => [created, ...prev]);
+        addToast(
+          `Appointment booked for ${pat?.fullName || 'Patient'} with ${doc?.name || 'Doctor'} on ${payload.date} at ${payload.time}.`,
+          'success'
+        );
+        refreshRiskAndNotifications();
+        return { ok: true, appointment: created };
+      } catch (err) {
+        if (err?.response) {
+          const msg = err.response.data?.detail || 'Failed to book appointment.';
+          addToast(msg, 'error');
+          return { ok: false, error: msg };
+        }
+        const fallback = appointmentService.buildAppointment(payload, doc);
+        setAppointments((prev) => [fallback, ...prev]);
+        addToast(`Offline mode: booked locally for ${pat?.fullName || 'Patient'}.`, 'warning');
+        return { ok: true, appointment: fallback };
+      }
     },
-    [doctors, patients, hasSlotConflict, addToast, pushNotification]
+    [doctors, patients, hasSlotConflict, addToast, refreshRiskAndNotifications]
   );
 
   const rescheduleAppointment = useCallback(
-    (appointmentId, newDate, newTime, newDoctorId) => {
+    async (appointmentId, newDate, newTime, newDoctorId) => {
       const existing = appointments.find((a) => a.id === appointmentId);
       if (!existing) return { ok: false };
       const targetDocId = newDoctorId || existing.doctorId;
@@ -186,160 +308,153 @@ export function ClinicProvider({ children }) {
         addToast('Cannot reschedule: selected time slot is already taken.', 'error');
         return { ok: false };
       }
-      const doc = doctors.find((d) => d.id === targetDocId);
       const pat = patients.find((p) => p.id === existing.patientId);
-      setAppointments((prev) =>
-        prev.map((a) =>
-          a.id === appointmentId
-            ? {
-                ...a,
-                doctorId: targetDocId,
-                department: doc?.department || a.department,
-                date: newDate,
-                time: newTime,
-                status: 'Confirmed',
-                leadTimeDays: Math.max(0, diffDays(CLINIC_TODAY, newDate)),
-                notes: `Rescheduled to ${newDate} ${newTime}.`,
-              }
-            : a
-        )
-      );
-      addToast(
-        `Rescheduled ${pat?.fullName || 'appointment'} to ${newDate} at ${newTime}.`,
-        'success'
-      );
-      pushNotification(
-        'Appointment Rescheduled',
-        `${pat?.fullName} moved to ${newDate} at ${newTime}.`,
-        'info'
-      );
-      return { ok: true };
+      try {
+        const updated = await api.rescheduleAppointment(appointmentId, {
+          date: newDate,
+          time: newTime,
+          doctorId: targetDocId,
+        });
+        setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updated : a)));
+        addToast(
+          `Rescheduled ${pat?.fullName || 'appointment'} to ${newDate} at ${newTime}.`,
+          'success'
+        );
+        refreshRiskAndNotifications();
+        return { ok: true };
+      } catch (err) {
+        if (err?.response) {
+          addToast(err.response.data?.detail || 'Reschedule failed.', 'error');
+          return { ok: false };
+        }
+        const doc = doctors.find((d) => d.id === targetDocId);
+        setAppointments((prev) =>
+          prev.map((a) =>
+            a.id === appointmentId
+              ? {
+                  ...a,
+                  doctorId: targetDocId,
+                  department: doc?.department || a.department,
+                  date: newDate,
+                  time: newTime,
+                  status: 'Confirmed',
+                  leadTimeDays: Math.max(0, diffDays(CLINIC_TODAY, newDate)),
+                  notes: `Rescheduled to ${newDate} ${newTime}.`,
+                }
+              : a
+          )
+        );
+        addToast('Rescheduled locally (backend offline).', 'warning');
+        return { ok: true };
+      }
     },
-    [appointments, doctors, patients, hasSlotConflict, addToast, pushNotification]
+    [appointments, doctors, patients, hasSlotConflict, addToast, refreshRiskAndNotifications]
   );
 
   const cancelAppointment = useCallback(
-    (appointmentId, reason = 'Cancelled at administrative desk.') => {
+    async (appointmentId, reason = 'Cancelled at administrative desk.') => {
       const existing = appointments.find((a) => a.id === appointmentId);
       const pat = patients.find((p) => p.id === existing?.patientId);
-      setAppointments((prev) =>
-        prev.map((a) =>
-          a.id === appointmentId
-            ? { ...a, status: 'Cancelled', notes: reason }
-            : a
-        )
-      );
-      addToast(`Appointment for ${pat?.fullName || 'patient'} cancelled.`, 'warning');
-      pushNotification(
-        'Appointment Cancelled',
-        `${pat?.fullName} (${existing?.date} ${existing?.time}) marked Cancelled.`,
-        'danger'
-      );
+      try {
+        const updated = await api.cancelAppointment(appointmentId, reason);
+        setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updated : a)));
+        addToast(`Appointment for ${pat?.fullName || 'patient'} cancelled.`, 'warning');
+        refreshRiskAndNotifications();
+      } catch {
+        setAppointments((prev) =>
+          prev.map((a) =>
+            a.id === appointmentId ? { ...a, status: 'Cancelled', notes: reason } : a
+          )
+        );
+        addToast(`Cancelled locally for ${pat?.fullName || 'patient'}.`, 'warning');
+      }
     },
-    [appointments, patients, addToast, pushNotification]
+    [appointments, patients, addToast, refreshRiskAndNotifications]
   );
 
   const updateAppointmentStatus = useCallback(
-    (appointmentId, status) => {
+    async (appointmentId, status) => {
       setAppointments((prev) =>
         prev.map((a) => (a.id === appointmentId ? { ...a, status } : a))
       );
-      addToast(`Appointment status updated to ${status}.`, 'success');
+      try {
+        const updated = await api.updateAppointment(appointmentId, { status });
+        setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updated : a)));
+        addToast(`Appointment status updated to ${status}.`, 'success');
+        refreshRiskAndNotifications();
+      } catch {
+        addToast(`Status updated locally to ${status}.`, 'warning');
+      }
     },
-    [addToast]
+    [addToast, refreshRiskAndNotifications]
   );
 
   const sendReminder = useCallback(
-    (appointmentId) => {
+    async (appointmentId) => {
       const apt = appointments.find((a) => a.id === appointmentId);
       const pat = patients.find((p) => p.id === apt?.patientId);
-      setAppointments((prev) =>
-        prev.map((a) =>
-          a.id === appointmentId
-            ? {
-                ...a,
-                reminderSent: true,
-                status: a.status === 'Pending' ? 'Confirmed' : a.status,
-              }
-            : a
-        )
-      );
-      addToast(
-        `Reminder dispatched (${apt?.reminderPreference || 'SMS'}) to ${pat?.fullName || 'patient'}.`,
-        'success'
-      );
-      pushNotification(
-        'Reminder Dispatched',
-        `${pat?.fullName} notified for ${apt?.date} ${apt?.time}.`,
-        'success'
-      );
+      try {
+        const updated = await api.sendReminder(appointmentId);
+        setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? updated : a)));
+        addToast(
+          `Reminder dispatched (${apt?.reminderPreference || 'SMS'}) to ${pat?.fullName || 'patient'}.`,
+          'success'
+        );
+        refreshRiskAndNotifications();
+      } catch {
+        setAppointments((prev) =>
+          prev.map((a) =>
+            a.id === appointmentId
+              ? { ...a, reminderSent: true, status: a.status === 'Pending' ? 'Confirmed' : a.status }
+              : a
+          )
+        );
+        addToast(`Reminder recorded locally for ${pat?.fullName || 'patient'}.`, 'warning');
+      }
     },
-    [appointments, patients, addToast, pushNotification]
+    [appointments, patients, addToast, refreshRiskAndNotifications]
   );
 
   const previewCsv = useCallback(
-    (csvText) => {
-      return appointmentService.previewCsvPipeline(csvText, appointments, doctors, patients);
+    async (csvText, fileName = 'uploaded_schedule.csv') => {
+      try {
+        const res = await api.previewCsv(csvText, fileName);
+        return { ...res, rawCsvText: csvText };
+      } catch {
+        const local = appointmentService.previewCsvPipeline(
+          csvText,
+          appointments,
+          doctors,
+          patients
+        );
+        return { ...local, rawCsvText: csvText };
+      }
     },
     [appointments, doctors, patients]
   );
 
   const commitCsvImport = useCallback(
-    (previewResult, fileName = 'imported_schedule.csv') => {
+    async (previewResult, fileName = 'imported_schedule.csv') => {
       if (!previewResult || previewResult.error) return null;
 
-      const newPatients = [];
-      const newAppointments = [];
-
-      previewResult.validRows.forEach((row, idx) => {
-        let pid = row.matchedPatientId;
-        if (!pid) {
-          const existingCreated = newPatients.find(
-            (p) => p.fullName.toLowerCase() === row.patientName.toLowerCase()
+      if (previewResult.rawCsvText) {
+        try {
+          const result = await api.importCsvText(previewResult.rawCsvText, fileName);
+          await refreshAll();
+          addToast(
+            `ETL Imported: ${result.insertedAppointments} appointments synced, ${result.preview.duplicateRows.length} duplicates skipped.`,
+            'success'
           );
-          if (existingCreated) {
-            pid = existingCreated.id;
-          } else {
-            const created = patientService.createPatientRecord(
-              {
-                fullName: row.patientName,
-                dob: '1990-01-15',
-                age: 36,
-                gender: 'Other',
-                phone: '+1 (555) 400-1000',
-                email: `${row.patientName.toLowerCase().replace(/\s+/g, '.')}@example.com`,
-                emergencyContactName: 'On File',
-                emergencyContactPhone: '',
-                preferredDepartment: row.department,
-                adminNotes: `Ingested via ${fileName}`,
-                avatar: '',
-              },
-              patients.length + newPatients.length
-            );
-            newPatients.push(created);
-            pid = created.id;
+          return result;
+        } catch (err) {
+          if (err?.response) {
+            addToast(err.response.data?.detail || 'ETL CSV import failed.', 'error');
+            return null;
           }
         }
+      }
 
-        newAppointments.push({
-          id: `APT-CSV-${Date.now()}-${idx}`,
-          patientId: pid,
-          doctorId: row.doctorId,
-          department: row.department,
-          date: row.date,
-          time: row.time,
-          status: row.status,
-          visitReason: row.visitReason,
-          reminderPreference: 'SMS + Email',
-          reminderSent: true,
-          leadTimeDays: Math.max(1, Math.abs(diffDays(CLINIC_TODAY, row.date))),
-          notes: `Imported from ${fileName}`,
-        });
-      });
-
-      if (newPatients.length > 0) setPatients((prev) => [...newPatients, ...prev]);
-      if (newAppointments.length > 0) setAppointments((prev) => [...newAppointments, ...prev]);
-
+      // Local fallback if backend offline
       const logEntry = {
         id: `csv-${Date.now()}`,
         fileName,
@@ -349,21 +464,13 @@ export function ClinicProvider({ children }) {
         duplicatesRemoved: previewResult.duplicateRows.length,
         invalidRows: previewResult.invalidRows.length,
         normalizedFields: previewResult.normalizedCount,
-        status: 'Aggregated & Synced',
+        status: 'Aggregated & Synced (Local)',
       };
       setCsvLogs((prev) => [logEntry, ...prev]);
-      addToast(
-        `CSV Imported: ${newAppointments.length} appointments synced, ${previewResult.duplicateRows.length} duplicates skipped.`,
-        'success'
-      );
-      pushNotification(
-        'CSV Data Imported',
-        `${fileName}: ${newAppointments.length} records synced to operations.`,
-        'success'
-      );
+      addToast('CSV logged locally (backend offline).', 'warning');
       return logEntry;
     },
-    [patients.length, addToast, pushNotification]
+    [addToast, refreshAll]
   );
 
   const kpis = useMemo(() => {
@@ -410,6 +517,11 @@ export function ClinicProvider({ children }) {
     setSidebarCollapsed,
     csvLogs,
     kpis,
+    backendStatus,
+    mlMetrics,
+    riskQueue,
+    dailyForecast,
+    refreshAll,
     registerPatient,
     updatePatientNotes,
     toggleDoctorAvailability,

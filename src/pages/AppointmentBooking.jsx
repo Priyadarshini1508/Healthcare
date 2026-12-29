@@ -127,17 +127,17 @@ export default function AppointmentBooking() {
     return true;
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (mode === 'reschedule' && selectedAptId) {
-      const res = rescheduleAppointment(selectedAptId, date, time, selectedDoctor?.id);
-      if (res.ok) {
+      const res = await rescheduleAppointment(selectedAptId, date, time, selectedDoctor?.id);
+      if (res?.ok) {
         setBookingContext(null);
         navigate('/calendar');
       }
       return;
     }
 
-    const res = bookAppointment({
+    const res = await bookAppointment({
       patientId,
       doctorId: selectedDoctor.id,
       department,
@@ -147,7 +147,7 @@ export default function AppointmentBooking() {
       reminderPreference,
       notes,
     });
-    if (res.ok) {
+    if (res?.ok) {
       setBookingContext(null);
       navigate('/calendar');
     }

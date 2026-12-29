@@ -1,0 +1,288 @@
+{
+  "dataset": {
+    "path": "C:\\Users\\My PC\\OneDrive\\Desktop\\MED\\Healthcare\\backend\\data\\appointments_dataset.csv",
+    "records": 1500,
+    "noShowRatePct": 22.8,
+    "dailySamples": 209,
+    "features": {
+      "classification": [
+        "lead_time_days",
+        "prior_attendance_rate",
+        "hour_of_day",
+        "day_of_week",
+        "reminder_sent",
+        "department"
+      ],
+      "regression": [
+        "day_of_week",
+        "is_weekend",
+        "month",
+        "prev_day_volume",
+        "rolling_7d_avg"
+      ],
+      "clustering": [
+        "hour_of_day",
+        "lead_time_days",
+        "prior_attendance_rate"
+      ]
+    }
+  },
+  "classification": {
+    "bestModel": "Logistic Regression",
+    "models": [
+      {
+        "name": "Logistic Regression",
+        "accuracy": 80.0,
+        "precision": 61.1,
+        "recall": 32.4,
+        "f1": 42.3,
+        "rocAuc": 0.777,
+        "confusionMatrix": [
+          [
+            218,
+            14
+          ],
+          [
+            46,
+            22
+          ]
+        ],
+        "recommended": true
+      },
+      {
+        "name": "Random Forest",
+        "accuracy": 79.7,
+        "precision": 61.3,
+        "recall": 27.9,
+        "f1": 38.4,
+        "rocAuc": 0.77,
+        "confusionMatrix": [
+          [
+            220,
+            12
+          ],
+          [
+            49,
+            19
+          ]
+        ],
+        "recommended": false
+      },
+      {
+        "name": "K-Nearest Neighbors (KNN)",
+        "accuracy": 79.7,
+        "precision": 61.3,
+        "recall": 27.9,
+        "f1": 38.4,
+        "rocAuc": 0.747,
+        "confusionMatrix": [
+          [
+            220,
+            12
+          ],
+          [
+            49,
+            19
+          ]
+        ],
+        "recommended": false
+      },
+      {
+        "name": "Decision Tree",
+        "accuracy": 78.7,
+        "precision": 56.7,
+        "recall": 25.0,
+        "f1": 34.7,
+        "rocAuc": 0.673,
+        "confusionMatrix": [
+          [
+            219,
+            13
+          ],
+          [
+            51,
+            17
+          ]
+        ],
+        "recommended": false
+      }
+    ]
+  },
+  "regression": {
+    "bestModel": "Random Forest Regressor",
+    "models": [
+      {
+        "name": "Random Forest Regressor",
+        "mae": 2.84,
+        "mse": 13.51,
+        "rmse": 3.68,
+        "r2": 0.858,
+        "recommended": true
+      },
+      {
+        "name": "Linear Regression",
+        "mae": 2.95,
+        "mse": 13.68,
+        "rmse": 3.7,
+        "r2": 0.856,
+        "recommended": false
+      },
+      {
+        "name": "Decision Tree Regressor",
+        "mae": 2.89,
+        "mse": 14.26,
+        "rmse": 3.78,
+        "r2": 0.85,
+        "recommended": false
+      }
+    ]
+  },
+  "clustering": {
+    "algorithm": "K-Means (k=3)",
+    "silhouetteScore": 0.335,
+    "clusters": [
+      {
+        "id": "cluster-0",
+        "clusterId": 0,
+        "name": "Long-Lead High-Risk Cohort",
+        "appointmentCount": 197,
+        "sharePct": 13.1,
+        "avgHour": 13.0,
+        "avgLeadDays": 24.7,
+        "noShowRate": 47.7,
+        "avgPriorAttendance": 80.1,
+        "color": "#EF4444",
+        "description": "Longer booking lead times drive higher missed-visit risk. Prioritize 24h\u201348h SMS confirmations.",
+        "points": [
+          {
+            "x": 9.0,
+            "y": 44.4,
+            "z": 18,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 10.0,
+            "y": 45.0,
+            "z": 20,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 11.0,
+            "y": 50.0,
+            "z": 24,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 12.0,
+            "y": 47.1,
+            "z": 34,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 14.0,
+            "y": 42.9,
+            "z": 42,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 15.0,
+            "y": 57.9,
+            "z": 19,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 16.0,
+            "y": 45.0,
+            "z": 20,
+            "cluster": "Long-Lead High-Risk Cohort"
+          },
+          {
+            "x": 17.0,
+            "y": 55.0,
+            "z": 20,
+            "cluster": "Long-Lead High-Risk Cohort"
+          }
+        ]
+      },
+      {
+        "id": "cluster-1",
+        "clusterId": 1,
+        "name": "Short-Lead Afternoon Cohort",
+        "appointmentCount": 664,
+        "sharePct": 44.3,
+        "avgHour": 15.5,
+        "avgLeadDays": 5.7,
+        "noShowRate": 24.7,
+        "avgPriorAttendance": 81.8,
+        "color": "#6366F1",
+        "description": "Moderate/short-lead afternoon bookings well suited for flexible rescheduling and backfill slots.",
+        "points": [
+          {
+            "x": 14.0,
+            "y": 17.3,
+            "z": 173,
+            "cluster": "Short-Lead Afternoon Cohort"
+          },
+          {
+            "x": 15.0,
+            "y": 27.2,
+            "z": 151,
+            "cluster": "Short-Lead Afternoon Cohort"
+          },
+          {
+            "x": 16.0,
+            "y": 30.2,
+            "z": 179,
+            "cluster": "Short-Lead Afternoon Cohort"
+          },
+          {
+            "x": 17.0,
+            "y": 24.2,
+            "z": 161,
+            "cluster": "Short-Lead Afternoon Cohort"
+          }
+        ]
+      },
+      {
+        "id": "cluster-2",
+        "clusterId": 2,
+        "name": "Peak Morning Reliability",
+        "appointmentCount": 639,
+        "sharePct": 42.6,
+        "avgHour": 10.4,
+        "avgLeadDays": 5.7,
+        "noShowRate": 13.1,
+        "avgPriorAttendance": 81.8,
+        "color": "#0D9488",
+        "description": "Morning scheduling block with stronger attendance stability. Ideal for high-priority consultations.",
+        "points": [
+          {
+            "x": 9.0,
+            "y": 17.9,
+            "z": 173,
+            "cluster": "Peak Morning Reliability"
+          },
+          {
+            "x": 10.0,
+            "y": 8.2,
+            "z": 170,
+            "cluster": "Peak Morning Reliability"
+          },
+          {
+            "x": 11.0,
+            "y": 12.6,
+            "z": 151,
+            "cluster": "Peak Morning Reliability"
+          },
+          {
+            "x": 12.0,
+            "y": 13.8,
+            "z": 145,
+            "cluster": "Peak Morning Reliability"
+          }
+        ]
+      }
+    ]
+  },
+  "disclaimer": "Non-clinical operational ML models trained strictly on scheduling patterns (lead time, reminder status, slot hour, day of week, prior attendance). Must NOT be used for medical diagnosis or clinical decision-making."
+}

@@ -1,0 +1,20 @@
+# Environment secrets (NEVER commit!)
+.env
+backend/.env
+
+# Local SQLite database & generated runtime storage
+backend/mediflow.db
+backend/storage/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Vite local dev cache
+node_modules/.vite/
+
+# Dependencies and generated build files
+node_modules/
+dist/

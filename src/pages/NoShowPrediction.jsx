@@ -9,8 +9,10 @@ import {
   Eye,
   RefreshCw,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useClinic } from '../context/ClinicContext';
-import { ML_MODEL_METRICS } from '../data/mockClinicData';
+import { DEPARTMENTS, ML_MODEL_METRICS } from '../data/mockClinicData';
+import { api } from '../services/api';
 import { analyticsService } from '../services/analyticsService';
 import { formatShortDate, formatTime12h } from '../utils/clinicHelpers';
 import AvatarWithFallback from '../components/ui/AvatarWithFallback';
@@ -19,22 +21,69 @@ import EmptyState from '../components/ui/EmptyState';
 
 export default function NoShowPrediction() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canManageReminders = user?.role === 'admin' || user?.role === 'staff';
   const {
     appointments,
     patients,
     doctors,
+    riskQueue,
+    mlMetrics,
+    backendStatus,
     sendReminder,
     openAppointmentDrawer,
     setBookingContext,
   } = useClinic();
 
+  const [simInput, setSimInput] = useState({
+    leadTimeDays: 14,
+    priorAttendanceRate: 70,
+    hourOfDay: 16,
+    dayOfWeek: 4,
+    reminderSent: false,
+    department: DEPARTMENTS[0],
+    modelName: '',
+  });
+  const [simResult, setSimResult] = useState(null);
+  const [simLoading, setSimLoading] = useState(false);
+
+  const runLivePrediction = async (e) => {
+    e.preventDefault();
+    setSimLoading(true);
+    try {
+      const payload = {
+        leadTimeDays: Number(simInput.leadTimeDays),
+        priorAttendanceRate: Number(simInput.priorAttendanceRate),
+        hourOfDay: Number(simInput.hourOfDay),
+        dayOfWeek: Number(simInput.dayOfWeek),
+        reminderSent: Boolean(simInput.reminderSent),
+        department: simInput.department,
+        ...(simInput.modelName ? { modelName: simInput.modelName } : {}),
+      };
+      const res = await api.predictNoShow(payload);
+      setSimResult(res);
+    } finally {
+      setSimLoading(false);
+    }
+  };
+
   const [riskFilter, setRiskFilter] = useState('All');
   const [sortAsc, setSortAsc] = useState(false);
 
   const scoredUpcoming = useMemo(() => {
-    const list = analyticsService.getUpcomingRiskQueue(appointments, patients, doctors);
+    const list =
+      backendStatus === 'connected' && riskQueue.length > 0
+        ? riskQueue
+        : analyticsService.getUpcomingRiskQueue(appointments, patients, doctors);
     return sortAsc ? [...list].reverse() : list;
-  }, [appointments, patients, doctors, sortAsc]);
+  }, [appointments, patients, doctors, riskQueue, backendStatus, sortAsc]);
+
+  const modelMetricsList = useMemo(() => {
+    if (mlMetrics?.classification?.models?.length) {
+      return mlMetrics.classification.models;
+    }
+    return ML_MODEL_METRICS;
+  }, [mlMetrics]);
 
   const counts = useMemo(
     () => ({
@@ -221,7 +270,7 @@ export default function NoShowPrediction() {
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          {!item.reminderSent && (
+                          {canManageReminders && !item.reminderSent && (
                             <button
                               type="button"
                               onClick={() => sendReminder(item.id)}
@@ -240,20 +289,22 @@ export default function NoShowPrediction() {
                           >
                             <Eye className="w-3 h-3" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBookingContext({
-                                mode: 'reschedule',
-                                appointmentId: item.id,
-                              });
-                              navigate('/book');
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#E2E8F0] bg-white hover:border-[#0D9488] text-[11px] font-semibold text-[#0D9488]"
-                            title="Reschedule"
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                          </button>
+                          {canManageReminders && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBookingContext({
+                                  mode: 'reschedule',
+                                  appointmentId: item.id,
+                                });
+                                navigate('/book');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#E2E8F0] bg-white hover:border-[#0D9488] text-[11px] font-semibold text-[#0D9488]"
+                              title="Reschedule"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -265,19 +316,124 @@ export default function NoShowPrediction() {
         )}
       </div>
 
-      {/* Model Comparison Section (Explicitly Labelled Illustrative Sample Performance) */}
+      {/* Interactive Live ML No-Show Predictor */}
+      <div className="bg-white rounded-xl border border-[#E2E8F0] shadow-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-[#172B3A]">
+              Live ML No-Show Predictor (Interactive Test)
+            </h3>
+            <p className="text-xs text-[#64748B]">
+              Calls <code className="font-mono">POST /api/ml/predict-noshow</code> using trained scikit-learn models.
+            </p>
+          </div>
+          {simResult && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-[#64748B]">
+                Model: {simResult.modelUsed}
+              </span>
+              <StatusBadge
+                status={simResult.tier}
+                label={`${simResult.probability}% • ${simResult.tier} Risk`}
+              />
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={runLivePrediction} className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-xs items-end">
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Lead Days</label>
+            <input
+              type="number"
+              min="0"
+              max="90"
+              value={simInput.leadTimeDays}
+              onChange={(e) => setSimInput((p) => ({ ...p, leadTimeDays: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Prior Attend %</label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              value={simInput.priorAttendanceRate}
+              onChange={(e) => setSimInput((p) => ({ ...p, priorAttendanceRate: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Slot Hour (24h)</label>
+            <input
+              type="number"
+              min="9"
+              max="17"
+              value={simInput.hourOfDay}
+              onChange={(e) => setSimInput((p) => ({ ...p, hourOfDay: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Department</label>
+            <select
+              value={simInput.department}
+              onChange={(e) => setSimInput((p) => ({ ...p, department: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            >
+              {DEPARTMENTS.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-[#172B3A] mb-1">Algorithm</label>
+            <select
+              value={simInput.modelName}
+              onChange={(e) => setSimInput((p) => ({ ...p, modelName: e.target.value }))}
+              className="w-full px-2.5 py-2 rounded-lg border border-[#E2E8F0] bg-[#F7FAFA]"
+            >
+              <option value="">Best Model</option>
+              <option value="Logistic Regression">Logistic Regression</option>
+              <option value="Random Forest">Random Forest</option>
+              <option value="Decision Tree">Decision Tree</option>
+              <option value="K-Nearest Neighbors (KNN)">KNN</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 py-2 cursor-pointer font-semibold text-[#172B3A]">
+            <input
+              type="checkbox"
+              checked={simInput.reminderSent}
+              onChange={(e) => setSimInput((p) => ({ ...p, reminderSent: e.target.checked }))}
+              className="rounded border-slate-300 text-[#0D9488]"
+            />
+            Reminder Sent
+          </label>
+          <button
+            type="submit"
+            disabled={simLoading}
+            className="py-2 px-4 rounded-xl bg-[#6366F1] hover:bg-[#4F46E5] disabled:bg-slate-300 text-white font-semibold"
+          >
+            {simLoading ? 'Predicting...' : 'Predict Risk'}
+          </button>
+        </form>
+      </div>
+
+      {/* Model Comparison Section */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <h3 className="text-sm font-bold text-[#172B3A]">
             Classification Model Comparison
           </h3>
           <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-[#6366F1] border border-indigo-200">
-            Illustrative Sample Performance (Non-Clinical Features Only)
+            {mlMetrics?.dataset?.records
+              ? `Trained on ${mlMetrics.dataset.records} Records via Scikit-learn (Non-Clinical)`
+              : 'Illustrative Sample Performance (Non-Clinical Features Only)'}
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {ML_MODEL_METRICS.map((model) => (
+          {modelMetricsList.map((model) => (
             <div
               key={model.name}
               className={`rounded-xl border p-4 shadow-card bg-white ${
@@ -299,7 +455,9 @@ export default function NoShowPrediction() {
                 <span className="text-2xl font-bold text-[#172B3A] tabular-nums font-display">
                   {model.accuracy}%
                 </span>
-                <span className="text-[11px] text-[#64748B]">Sample Accuracy</span>
+                <span className="text-[11px] text-[#64748B]">
+                  {mlMetrics?.dataset?.records ? 'Test Accuracy' : 'Sample Accuracy'}
+                </span>
               </div>
               <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-slate-100 text-[11px] tabular-nums">
                 <div>

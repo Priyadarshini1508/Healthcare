@@ -12,6 +12,7 @@ import {
   User,
   XCircle,
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useClinic } from '../../context/ClinicContext';
 import {
   computeNoShowRisk,
@@ -24,6 +25,8 @@ import StatusBadge from '../ui/StatusBadge';
 
 export default function AppointmentDetailDrawer() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canManageBooking = user?.role === 'admin' || user?.role === 'staff';
   const {
     appointments,
     patients,
@@ -82,7 +85,7 @@ export default function AppointmentDetailDrawer() {
           >
             Close
           </button>
-          {isActive && (
+          {isActive && canManageBooking && (
             <div className="flex flex-wrap items-center gap-2">
               {!apt.reminderSent && (
                 <button
@@ -260,8 +263,8 @@ export default function AppointmentDetailDrawer() {
           </div>
         </div>
 
-        {/* Cancel Section with Confirmation */}
-        {isActive && (
+        {/* Cancel Section with Confirmation (Admin & Staff only) */}
+        {isActive && canManageBooking && (
           <div className="pt-2 border-t border-[#E2E8F0]">
             {!confirmCancel ? (
               <button

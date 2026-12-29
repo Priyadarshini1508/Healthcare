@@ -95,7 +95,7 @@ export default function PatientRegistration() {
     setErrors((prev) => ({ ...prev, [field]: validateField(field, form[field]) }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const requiredFields = [
       'fullName',
@@ -118,8 +118,10 @@ export default function PatientRegistration() {
       return;
     }
 
-    const created = registerPatient(form);
-    navigate(`/patients/${created.id}`);
+    const created = await registerPatient(form);
+    if (created?.id) {
+      navigate(`/patients/${created.id}`);
+    }
   };
 
   return (

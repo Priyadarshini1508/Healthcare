@@ -1,0 +1,16 @@
+version: "3.9"
+
+services:
+  backend:
+    build: .
+    container_name: mediflow-ai-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_URL: sqlite:///./mediflow.db
+    volumes:
+      - ./storage:/app/storage
+    restart: unless-stopped
+

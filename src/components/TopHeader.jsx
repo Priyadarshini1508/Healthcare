@@ -5,6 +5,7 @@ import {
   Calendar,
   CheckCheck,
   ChevronRight,
+  LogOut,
   Menu,
   Plus,
   Search,
@@ -12,6 +13,7 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useClinic } from '../context/ClinicContext';
 import { CLINIC_TODAY } from '../data/mockClinicData';
 import { formatDisplayDate, formatTime12h } from '../utils/clinicHelpers';
@@ -20,11 +22,13 @@ import AvatarWithFallback from './ui/AvatarWithFallback';
 export default function TopHeader({ onOpenMobile }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const {
     patients,
     doctors,
     appointments,
     notifications,
+    backendStatus,
     markAllNotificationsRead,
     openAppointmentDrawer,
     setBookingContext,
@@ -98,6 +102,9 @@ export default function TopHeader({ onOpenMobile }) {
     if (p.startsWith('/reports')) {
       return { crumbs: ['Data & Reporting'], title: 'Reports & Data Management' };
     }
+    if (p.startsWith('/admin')) {
+      return { crumbs: ['Administration'], title: 'Admin Control Center' };
+    }
     return { crumbs: ['Operations'], title: 'Overview' };
   }, [location.pathname, patients, doctors]);
 
@@ -152,6 +159,8 @@ export default function TopHeader({ onOpenMobile }) {
     searchResults.appointments.length > 0;
 
   const contextualCta = useMemo(() => {
+    // Doctors have read/schedule-focused access (no front-desk booking or patient intake CTA)
+    if (user?.role === 'doctor') return null;
     if (location.pathname === '/patients') {
       return {
         label: 'Register Patient',
@@ -170,7 +179,7 @@ export default function TopHeader({ onOpenMobile }) {
         navigate('/book');
       },
     };
-  }, [location.pathname, navigate, setBookingContext]);
+  }, [location.pathname, navigate, setBookingContext, user?.role]);
 
   return (
     <header className="h-16 bg-white/95 backdrop-blur border-b border-[#E2E8F0] px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30 no-print">
@@ -385,17 +394,56 @@ export default function TopHeader({ onOpenMobile }) {
           )}
         </div>
 
-        {/* Admin Avatar */}
+        {/* Backend Status Pill */}
+        <span
+          className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+            backendStatus === 'connected'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : backendStatus === 'offline'
+              ? 'bg-amber-50 text-amber-700 border-amber-200'
+              : 'bg-slate-50 text-slate-600 border-slate-200'
+          }`}
+          title={
+            backendStatus === 'connected'
+              ? 'Connected to live FastAPI backend at http://localhost:8000'
+              : 'Using local fallback state'
+          }
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              backendStatus === 'connected'
+                ? 'bg-emerald-500'
+                : backendStatus === 'offline'
+                ? 'bg-amber-500'
+                : 'bg-slate-400 animate-pulse'
+            }`}
+          />
+          {backendStatus === 'connected' ? 'API Live' : backendStatus === 'offline' ? 'Local Mode' : 'Syncing'}
+        </span>
+
+        {/* User Profile + Sign Out */}
         <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-[#E2E8F0]">
           <AvatarWithFallback
-            name="Admin Lead"
+            name={user?.role ? user.role.toUpperCase() : 'ST'}
             size="sm"
             tone="teal"
           />
           <div className="hidden xl:block leading-tight">
-            <p className="text-xs font-semibold text-[#172B3A]">Admin Desk</p>
-            <p className="text-[10px] text-[#64748B]">Clinic Coordinator</p>
+            <p className="text-xs font-semibold text-[#172B3A] capitalize">{user?.role || 'staff'}</p>
+            <p className="text-[10px] text-[#64748B]">Signed in</p>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/login');
+            }}
+            className="p-2 rounded-xl border border-[#E2E8F0] bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 text-[#64748B] transition-colors"
+            title="Sign Out"
+            aria-label="Sign Out"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     </header>

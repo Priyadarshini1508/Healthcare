@@ -1,0 +1,24 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+SQLAlchemy>=2.0.36
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+email-validator>=2.2.0
+python-dotenv>=1.0.1
+python-jose[cryptography]>=3.3.0
+bcrypt>=4.2.0
+python-multipart>=0.0.18
+pandas>=2.2.0
+numpy>=1.26.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
+reportlab>=4.2.0
+httpx>=0.27.0
+
+# Optional integrations (uncomment when deploying / enabling)
+# psycopg2-binary>=2.9.9        # PostgreSQL production database
+# boto3>=1.35.0                 # AWS S3 storage & CloudWatch integration
+# pyspark>=3.5.0                # Large-scale ETL demo (requires Java 8/11/17)
+# google-generativeai>=0.8.0    # Optional Gemini LLM provider
+# groq>=0.11.0                  # Optional Groq LLM provider
+

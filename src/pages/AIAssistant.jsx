@@ -16,6 +16,7 @@ import {
   STANDARD_TIME_SLOTS,
 } from '../data/mockClinicData';
 import { addDaysToDate, formatTime12h } from '../utils/clinicHelpers';
+import { api } from '../services/api';
 
 const SUGGESTED_PROMPTS = [
   'Show available appointments tomorrow',
@@ -47,10 +48,13 @@ export default function AIAssistant() {
     doctors,
     appointments,
     patients,
+    backendStatus,
     hasSlotConflict,
     setBookingContext,
     openAppointmentDrawer,
   } = useClinic();
+
+  const [promptMode, setPromptMode] = useState('context-based');
 
   const [threads, setThreads] = useState([
     {
@@ -198,7 +202,7 @@ export default function AIAssistant() {
     };
   };
 
-  const handleSend = (overrideText) => {
+  const handleSend = async (overrideText) => {
     const text = (overrideText ?? input).trim();
     if (!text || isTyping) return;
 
@@ -219,24 +223,28 @@ export default function AIAssistant() {
     if (!overrideText) setInput('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      const reply = generateResponse(text);
-      setThreads((prev) =>
-        prev.map((t) =>
-          t.id === targetId
-            ? {
-                ...t,
-                messages: [
-                  ...t.messages,
-                  { id: `a-${Date.now()}`, role: 'assistant', ...reply },
-                ],
-              }
-            : t
-        )
-      );
-      setIsTyping(false);
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
-    }, 450);
+    let reply;
+    try {
+      reply = await api.aiChat(text, promptMode);
+    } catch {
+      reply = generateResponse(text);
+    }
+
+    setThreads((prev) =>
+      prev.map((t) =>
+        t.id === targetId
+          ? {
+              ...t,
+              messages: [
+                ...t.messages,
+                { id: `a-${Date.now()}`, role: 'assistant', ...reply },
+              ],
+            }
+          : t
+      )
+    );
+    setIsTyping(false);
+    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
   };
 
   const createNewConversation = () => {
@@ -276,7 +284,9 @@ export default function AIAssistant() {
               </h2>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-[#6366F1] text-[10px] font-semibold border border-indigo-200">
                 <Sparkles className="w-3 h-3" />
-                Local State &amp; Policy Grounded (No External Backend)
+                {backendStatus === 'connected'
+                  ? 'FastAPI Backend • DB & Policy Grounded'
+                  : 'Local State & Policy Grounded (Fallback)'}
               </span>
             </div>
             <p className="text-xs text-[#64748B] mt-0.5 flex items-center gap-1.5">
@@ -286,14 +296,27 @@ export default function AIAssistant() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={createNewConversation}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7FAFA] hover:bg-white text-xs font-semibold text-[#172B3A] shrink-0"
-        >
-          <MessageSquarePlus className="w-4 h-4 text-[#6366F1]" />
-          New Chat
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <select
+            value={promptMode}
+            onChange={(e) => setPromptMode(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7FAFA] text-xs font-semibold text-[#172B3A]"
+            title="Prompt Engineering Strategy"
+          >
+            <option value="context-based">Context-Based Prompt</option>
+            <option value="role-based">Role-Based Prompt</option>
+            <option value="few-shot">Few-Shot Prompt</option>
+            <option value="zero-shot">Zero-Shot Prompt</option>
+          </select>
+          <button
+            type="button"
+            onClick={createNewConversation}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] bg-[#F7FAFA] hover:bg-white text-xs font-semibold text-[#172B3A] shrink-0"
+          >
+            <MessageSquarePlus className="w-4 h-4 text-[#6366F1]" />
+            New Chat
+          </button>
+        </div>
       </div>
 
       {/* Main Chat Workspace */}

@@ -13,42 +13,50 @@ import {
   HeartPulse,
   History,
   LayoutDashboard,
+  ShieldAlert,
   ShieldCheck,
   Stethoscope,
   Users,
   X,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useClinic } from '../context/ClinicContext';
 
 export const NAV_GROUPS = [
   {
     label: 'OPERATIONS',
     items: [
-      { path: '/overview', label: 'Overview', icon: LayoutDashboard },
-      { path: '/calendar', label: 'Appointment Calendar', icon: CalendarDays },
-      { path: '/book', label: 'Book Appointment', icon: CalendarClock },
-      { path: '/history', label: 'Appointment History', icon: History },
+      { path: '/overview', label: 'Overview', icon: LayoutDashboard, roles: ['admin', 'staff', 'doctor'] },
+      { path: '/calendar', label: 'Appointment Calendar', icon: CalendarDays, roles: ['admin', 'staff', 'doctor'] },
+      { path: '/book', label: 'Book Appointment', icon: CalendarClock, roles: ['admin', 'staff'] },
+      { path: '/history', label: 'Appointment History', icon: History, roles: ['admin', 'staff', 'doctor'] },
     ],
   },
   {
     label: 'DIRECTORY',
     items: [
-      { path: '/patients', label: 'Patients', icon: Users },
-      { path: '/doctors', label: 'Doctors', icon: Stethoscope },
+      { path: '/patients', label: 'Patients', icon: Users, roles: ['admin', 'staff'] },
+      { path: '/doctors', label: 'Doctors', icon: Stethoscope, roles: ['admin', 'staff', 'doctor'] },
     ],
   },
   {
     label: 'INTELLIGENCE',
     items: [
-      { path: '/no-show', label: 'No-Show Prediction', icon: Activity, accent: 'indigo' },
-      { path: '/analytics', label: 'Analytics', icon: HeartPulse, accent: 'indigo' },
-      { path: '/assistant', label: 'AI Assistant', icon: Bot, accent: 'indigo' },
+      { path: '/no-show', label: 'No-Show Prediction', icon: Activity, accent: 'indigo', roles: ['admin', 'staff', 'doctor'] },
+      { path: '/analytics', label: 'Analytics', icon: HeartPulse, accent: 'indigo', roles: ['admin', 'staff'] },
+      { path: '/assistant', label: 'AI Assistant', icon: Bot, accent: 'indigo', roles: ['admin', 'staff', 'doctor'] },
     ],
   },
   {
     label: 'DATA & REPORTING',
     items: [
-      { path: '/reports', label: 'Reports', icon: FileSpreadsheet },
+      { path: '/reports', label: 'Reports', icon: FileSpreadsheet, roles: ['admin', 'staff'] },
+    ],
+  },
+  {
+    label: 'ADMINISTRATION',
+    items: [
+      { path: '/admin', label: 'Admin Console', icon: ShieldAlert, roles: ['admin'] },
     ],
   },
 ];
@@ -56,7 +64,13 @@ export const NAV_GROUPS = [
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
   const { kpis, sidebarCollapsed, setSidebarCollapsed, setBookingContext } = useClinic();
+  const currentRole = user?.role || 'staff';
+  const visibleGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.roles || item.roles.includes(currentRole)),
+  })).filter((group) => group.items.length > 0);
 
   const handleLinkClick = (path) => {
     if (path === '/book') {
@@ -134,7 +148,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
 
           {/* Navigation Groups */}
           <nav className="p-3 space-y-5 overflow-y-auto max-h-[calc(100vh-175px)]">
-            {NAV_GROUPS.map((group) => (
+            {visibleGroups.map((group) => (
               <div key={group.label}>
                 {!collapsed ? (
                   <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B]/80">
@@ -224,12 +238,16 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
                   <ShieldCheck className="w-3.5 h-3.5" />
                 </div>
                 <div>
-                  <p className="text-[11px] font-semibold text-[#172B3A] leading-snug">
-                    Operational &amp; Administrative Support Only — Non-Clinical System.
+                  <p className="text-[11px] font-semibold text-[#172B3A] leading-snug capitalize">
+                    Role: {currentRole} Access
                   </p>
                   <p className="text-[10px] text-[#64748B] mt-1 flex items-center gap-1">
                     <ClipboardCheck className="w-3 h-3 text-[#0D9488]" />
-                    Scheduling &amp; Workflow Scope
+                    {currentRole === 'admin'
+                      ? 'Full RBAC, ML & Email Ops'
+                      : currentRole === 'staff'
+                      ? 'Desk, Booking & ETL Ops'
+                      : 'Own Schedule & Risk View'}
                   </p>
                 </div>
               </div>
